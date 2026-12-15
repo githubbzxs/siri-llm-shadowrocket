@@ -1,3 +1,7 @@
+// 本文件是 baby「Siri 大模型」上游脚本（MIT，https://github.com/githubdulong/Script/tree/master/BabyBackup/siri-llm）的修改版，
+// 内含 @nsnanocat/util（Apache-2.0，https://github.com/NSNanoCat/util）。
+// 改动：开头插入下面这段补丁；util 里小火箭收尾分支的 $done(e) 换成 $done(__srEcho(e))。其余与上游一致。
+//
 // 小火箭补丁：在上游脚本交出结果（$done）之前，把回答正文在顶层再放一份。
 // 小火箭的坑（iOS 27.3 真机抓日志确认）：http-request 脚本只要读过 $request.body（哪怕只是读一下），
 // 用 $done({response}) 伪造的回答交到客户端时，正文会被换成请求自己的正文（客户端收到的字节数 = 请求正文字节数）。
