@@ -18,10 +18,35 @@ UPSTREAM = "https://raw.githubusercontent.com/githubdulong/Script/master/BabyBac
 OUT = "Siri.LLM.shadowrocket.sgmodule"
 # 本机私有覆盖（含密钥，已 gitignore）：存在时另出一份 LOCAL_OUT，只走 iCloud 传手机，绝不上传
 LOCAL_CFG = "local.json"
+GIST_RAW = "https://gist.githubusercontent.com/githubbzxs/94732573c75b6287bd97e39bffa7c6e7/raw"
+UPSTREAM_REQUEST = "https://raw.githubusercontent.com/githubdulong/Script/master/BabyBackup/siri-llm/dist/SiriLLM.request.js"
+PATCHED_REQUEST = "SiriLLM.request.shadowrocket.js"
+# 小火箭返回本地响应时疑似按字符数而不是字节数算长度，中文回答会被截断、Siri 报「千问不可用」。
+# 修法：只在小火箭分支里，把 SSE/JSON 响应体的非 ASCII 字符转成 \\uXXXX（JSON 里等价），字符数=字节数。
+SR_DONE = 'case"Shadowrocket":h.log("\\u{1F6A9} \\u6267\\u884C\\u7ED3\\u675F!"),$done(e);break;'
+SR_FIX = (
+    'var __srAscii=function(e){try{var r=e&&e.response,h=r&&r.headers||{},t="";'
+    'for(var k in h)if(k.toLowerCase()==="content-type")t=String(h[k]);'
+    'if(r&&typeof r.body==="string"&&/event-stream|json/i.test(t))'
+    'r.body=r.body.replace(/[\\u0080-\\uffff]/g,function(c){return"\\\\u"+("000"+c.charCodeAt(0).toString(16)).slice(-4)})'
+    '}catch(x){}return e};'
+)
 LOCAL_OUT = "Siri.LLM.shadowrocket.local.sgmodule"
 
 
+def patch_request() -> None:
+    js = urllib.request.urlopen(UPSTREAM_REQUEST, timeout=30).read().decode("utf-8")
+    if js.count(SR_DONE) != 1 or not js.startswith('"use strict";'):
+        sys.exit("上游 request.js 结构变了，补丁对不上")
+    js = js.replace(SR_DONE, SR_DONE.replace("$done(e)", "$done(__srAscii(e))"))
+    js = '"use strict";' + SR_FIX + js[len('"use strict";'):]
+    with open(PATCHED_REQUEST, "w", encoding="utf-8") as f:
+        f.write(js)
+    print(f"已生成 {PATCHED_REQUEST}")
+
+
 def main() -> None:
+    patch_request()
     src = urllib.request.urlopen(UPSTREAM, timeout=30).read().decode("utf-8")
     meta = dict(re.findall(r"^#!(\w[\w-]*) = (.*)$", src, re.M))
     defaults = dict(re.findall(r'(\w+):"([^"]*)"', meta["arguments"]))
@@ -49,6 +74,7 @@ def main() -> None:
             continue
         line = re.sub(r"\{\{\{(\w+)\}\}\}", fill, raw)
         line = line.replace(", engine=webview", "")
+        line = re.sub(r"script-path=\S+/SiriLLM\.request\.js", f"script-path={GIST_RAW}/{PATCHED_REQUEST}", line)
         line = line.replace("requires-body=1", "requires-body=true")
         line = line.replace("binary-body-mode=1", "binary-body-mode=true")
         lines.append(line)
@@ -59,6 +85,8 @@ def main() -> None:
     out = "\n".join(lines)
     if "{{{" in out or "engine=" in out or "[Panel]" in out:
         sys.exit("转换不干净，检查上游格式是否变了")
+    if out.count(PATCHED_REQUEST) != 1:
+        sys.exit("request 脚本地址没换成补丁版")
     if out.count("type=http-request") != 4:
         sys.exit("拦截脚本不是 4 条，检查上游格式是否变了")
     with open(OUT, "w", encoding="utf-8") as f:
