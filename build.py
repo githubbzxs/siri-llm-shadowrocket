@@ -21,20 +21,11 @@ LOCAL_CFG = "local.json"
 GIST_RAW = "https://gist.githubusercontent.com/githubbzxs/94732573c75b6287bd97e39bffa7c6e7/raw"
 UPSTREAM_REQUEST = "https://raw.githubusercontent.com/githubdulong/Script/master/BabyBackup/siri-llm/dist/SiriLLM.request.js"
 PATCHED_REQUEST = "SiriLLM.request.shadowrocket.js"
-# 小火箭返回本地响应时疑似按字符数而不是字节数算长度，中文回答会被截断、Siri 报「千问不可用」。
-# 修法：只在小火箭分支里，把 SSE/JSON 响应体的非 ASCII 字符转成 \\uXXXX（JSON 里等价），字符数=字节数。
 SR_DONE = 'case"Shadowrocket":h.log("\\u{1F6A9} \\u6267\\u884C\\u7ED3\\u675F!"),$done(e);break;'
-SR_FIX = (
-    # 1) HTTP/2 要求头名全小写，小火箭原样发出大写的 Content-Type 时 Siri 会丢掉这个头、认不出是 SSE 流，解析出 0 个字；统一改小写。
-    # 2) 响应体非 ASCII 字符转 \\uXXXX（JSON 里等价），防长度按字符算导致截断。
-    'var __srAscii=function(e){try{var r=e&&e.response;if(!r)return e;var h=r.headers||{},n={},t="";'
-    'for(var k in h){var l=k.toLowerCase();n[l]=String(h[k]);if(l==="content-type")t=n[l]}r.headers=n;'
-    'if(typeof r.body==="string"&&/event-stream|json/i.test(t))'
-    'r.body=r.body.replace(/[\\u0080-\\uffff]/g,function(c){return"\\\\u"+("000"+c.charCodeAt(0).toString(16)).slice(-4)})'
-    '}catch(x){}return e};'
-)
+# 补丁代码见 sr_fix.js（按 Siri 请求的格式要求改写回答字段 + 响应体转 ASCII）
+SR_FIX_FILE = "sr_fix.js"
 # 每次改补丁就加 1，脚本地址带上 ?v=，逼小火箭重新下载而不是用缓存
-PATCH_VER = 2
+PATCH_VER = 3
 LOCAL_OUT = "Siri.LLM.shadowrocket.local.sgmodule"
 
 
@@ -42,8 +33,9 @@ def patch_request() -> None:
     js = urllib.request.urlopen(UPSTREAM_REQUEST, timeout=30).read().decode("utf-8")
     if js.count(SR_DONE) != 1 or not js.startswith('"use strict";'):
         sys.exit("上游 request.js 结构变了，补丁对不上")
-    js = js.replace(SR_DONE, SR_DONE.replace("$done(e)", "$done(__srAscii(e))"))
-    js = '"use strict";' + SR_FIX + js[len('"use strict";'):]
+    js = js.replace(SR_DONE, SR_DONE.replace("$done(e)", "$done(__srAscii(__srFix(e)))"))
+    fix = open(SR_FIX_FILE, encoding="utf-8").read()
+    js = '"use strict";\n' + fix + js[len('"use strict";'):]
     with open(PATCHED_REQUEST, "w", encoding="utf-8") as f:
         f.write(js)
     print(f"已生成 {PATCHED_REQUEST}")
