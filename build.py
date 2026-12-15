@@ -8,12 +8,17 @@
 - requires-body / binary-body-mode 改成 true 写法。
 脚本仍从上游 raw 地址加载，作者更新后小火箭会自动跟上。
 """
+import json
+import os
 import re
 import sys
 import urllib.request
 
 UPSTREAM = "https://raw.githubusercontent.com/githubdulong/Script/master/BabyBackup/siri-llm/Siri.LLM.sgmodule"
 OUT = "Siri.LLM.shadowrocket.sgmodule"
+# 本机私有覆盖（含密钥，已 gitignore）：存在时另出一份 LOCAL_OUT，只走 iCloud 传手机，绝不上传
+LOCAL_CFG = "local.json"
+LOCAL_OUT = "Siri.LLM.shadowrocket.local.sgmodule"
 
 
 def main() -> None:
@@ -59,6 +64,17 @@ def main() -> None:
     with open(OUT, "w", encoding="utf-8") as f:
         f.write(out)
     print(f"已生成 {OUT}（上游 {meta.get('version')}）")
+    if os.path.exists(LOCAL_CFG):
+        override = json.load(open(LOCAL_CFG, encoding="utf-8"))
+        unknown = set(override) - set(defaults)
+        if unknown:
+            sys.exit(f"local.json 里有不认识的参数：{unknown}")
+        local = out.replace("#!name = Siri 大模型（小火箭）", "#!name = Siri 大模型（小火箭·私有）")
+        for key, value in override.items():
+            local = re.sub(rf'(?<=[=&]){key}="[^"]*"', f'{key}="{value}"', local)
+        with open(LOCAL_OUT, "w", encoding="utf-8") as f:
+            f.write(local)
+        print(f"已生成 {LOCAL_OUT}（含密钥，别上传）")
 
 
 if __name__ == "__main__":
