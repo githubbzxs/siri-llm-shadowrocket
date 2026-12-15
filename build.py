@@ -25,12 +25,16 @@ PATCHED_REQUEST = "SiriLLM.request.shadowrocket.js"
 # 修法：只在小火箭分支里，把 SSE/JSON 响应体的非 ASCII 字符转成 \\uXXXX（JSON 里等价），字符数=字节数。
 SR_DONE = 'case"Shadowrocket":h.log("\\u{1F6A9} \\u6267\\u884C\\u7ED3\\u675F!"),$done(e);break;'
 SR_FIX = (
-    'var __srAscii=function(e){try{var r=e&&e.response,h=r&&r.headers||{},t="";'
-    'for(var k in h)if(k.toLowerCase()==="content-type")t=String(h[k]);'
-    'if(r&&typeof r.body==="string"&&/event-stream|json/i.test(t))'
+    # 1) HTTP/2 要求头名全小写，小火箭原样发出大写的 Content-Type 时 Siri 会丢掉这个头、认不出是 SSE 流，解析出 0 个字；统一改小写。
+    # 2) 响应体非 ASCII 字符转 \\uXXXX（JSON 里等价），防长度按字符算导致截断。
+    'var __srAscii=function(e){try{var r=e&&e.response;if(!r)return e;var h=r.headers||{},n={},t="";'
+    'for(var k in h){var l=k.toLowerCase();n[l]=String(h[k]);if(l==="content-type")t=n[l]}r.headers=n;'
+    'if(typeof r.body==="string"&&/event-stream|json/i.test(t))'
     'r.body=r.body.replace(/[\\u0080-\\uffff]/g,function(c){return"\\\\u"+("000"+c.charCodeAt(0).toString(16)).slice(-4)})'
     '}catch(x){}return e};'
 )
+# 每次改补丁就加 1，脚本地址带上 ?v=，逼小火箭重新下载而不是用缓存
+PATCH_VER = 2
 LOCAL_OUT = "Siri.LLM.shadowrocket.local.sgmodule"
 
 
@@ -74,7 +78,7 @@ def main() -> None:
             continue
         line = re.sub(r"\{\{\{(\w+)\}\}\}", fill, raw)
         line = line.replace(", engine=webview", "")
-        line = re.sub(r"script-path=\S+/SiriLLM\.request\.js", f"script-path={GIST_RAW}/{PATCHED_REQUEST}", line)
+        line = re.sub(r"script-path=\S+/SiriLLM\.request\.js", f"script-path={GIST_RAW}/{PATCHED_REQUEST}?v={PATCH_VER}", line)
         line = line.replace("requires-body=1", "requires-body=true")
         line = line.replace("binary-body-mode=1", "binary-body-mode=true")
         lines.append(line)
